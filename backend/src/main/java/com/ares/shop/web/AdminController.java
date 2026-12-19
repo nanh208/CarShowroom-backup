@@ -245,11 +245,14 @@ public class AdminController {
     @PutMapping("/products/{id}") @Transactional
 
     public Product updateProduct(@PathVariable Long id, @RequestBody ProductReq r) {
-        Product cur = products.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy sản phẩm"));
+        Product cur = products.findByIdForUpdate(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy sản phẩm"));
         long prevPrice = cur.price;
+        int prevStock = cur.stock;
         Product p = r.product(); p.id = id; p.createdAt = cur.createdAt; p.sold = cur.sold; p.rating = cur.rating; p.reviewCount = cur.reviewCount;
-        if (p.stock != cur.stock && (r.variants() == null || r.variants().isEmpty())) orderService.log(cur, null, p.stock - cur.stock, "Sửa sản phẩm", Current.user().email);
         Product saved = saveProduct(p, r.variants());
+        if (!saved.hasVariants && saved.stock != prevStock) {
+            orderService.log(saved, null, saved.stock - prevStock, "Sửa sản phẩm", Current.user().email);
+        }
         if (saved.price != prevPrice) {
             PriceHistory ph = new PriceHistory();
             ph.productId = saved.id;
@@ -261,13 +264,12 @@ public class AdminController {
         return saved;
     }
 
-
-
     private Product saveProduct(Product p, List<ProductVariant> vs) {
 
         if (p.name == null || p.name.isBlank()) throw ApiException.bad("Tên sản phẩm bắt buộc");
 
         if (p.price <= 0) throw ApiException.bad("Giá phải lớn hơn 0");
+        if (p.stock < 0) throw ApiException.bad("Tồn kho không thể âm");
 
         if (p.brand != null && p.brand.id != null) p.brand = brands.findById(p.brand.id).orElse(null); else p.brand = null;
 
@@ -286,6 +288,7 @@ public class AdminController {
             for (ProductVariant v : vs) {
 
                 if (v.name == null || v.name.isBlank()) continue;
+                if (v.stock < 0) throw ApiException.bad("Tồn kho biến thể \"" + v.name + "\" không thể âm");
 
                 ProductVariant cur = v.id == null ? new ProductVariant() : variants.findById(v.id).filter(x -> x.product.id.equals(saved.id)).orElse(new ProductVariant());
 
@@ -369,7 +372,7 @@ public class AdminController {
 
     public Map<String, Object> adjust(@RequestBody AdjustReq r) {
 
-        Product p = products.findById(r.productId()).orElseThrow(() -> ApiException.notFound("Không tìm thấy sản phẩm"));
+        Product p = products.findByIdForUpdate(r.productId()).orElseThrow(() -> ApiException.notFound("Không tìm thấy sản phẩm"));
 
         if (r.delta() == 0) throw ApiException.bad("Số lượng điều chỉnh khác 0");
 
@@ -377,19 +380,24 @@ public class AdminController {
 
         if (r.variantId() != null) {
 
-            v = variants.findById(r.variantId()).filter(x -> x.product.id.equals(p.id)).orElseThrow(() -> ApiException.bad("Biến thể không hợp lệ"));
+            v = variants.findByIdForUpdate(r.variantId()).filter(x -> x.product.id.equals(p.id) && x.active).orElseThrow(() -> ApiException.bad("Biến thể không hợp lệ"));
 
-            if (v.stock + r.delta() < 0) throw ApiException.bad("Tồn kho không thể âm");
+            if (v.stock + r.delta() < 0) throw ApiException.bad("Tồn kho biến thể không thể âm");
 
-            v.stock += r.delta(); variants.save(v);
+            v.stock += r.delta(); variants.saveAndFlush(v);
+            orderService.syncStockFromVariants(p);
 
-        } else if (p.hasVariants) throw ApiException.bad("Sản phẩm có biến thể — chọn biến thể để điều chỉnh");
+        } else if (p.hasVariants) {
+            throw ApiException.bad("Sản phẩm có biến thể — chọn biến thể để điều chỉnh");
+        } else {
+            if (p.stock + r.delta() < 0) throw ApiException.bad("Tồn kho không thể âm");
+            p.stock += r.delta();
+        }
 
-        if (p.stock + r.delta() < 0) throw ApiException.bad("Tồn kho không thể âm");
-
-        p.stock += r.delta(); products.save(p);
+        products.saveAndFlush(p);
 
         orderService.log(p, v, r.delta(), r.reason() == null || r.reason().isBlank() ? "Điều chỉnh kho" : r.reason(), Current.user().email);
+        evictCatalog();
 
         return Map.of("stock", p.stock, "variantStock", v == null ? -1 : v.stock);
 

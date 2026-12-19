@@ -2,6 +2,7 @@ services:
   mssql:
     image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: ares-mssql
+    restart: unless-stopped
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: "${MSSQL_PASSWORD:-ChangeMe_Strong123!}"
@@ -16,20 +17,53 @@ services:
       timeout: 5s
       retries: 10
 
+  mssql-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: ares-mssql-init
+    restart: "no"
+    depends_on:
+      mssql:
+        condition: service_healthy
+    environment:
+      MSSQL_SA_PASSWORD: "${MSSQL_PASSWORD:-ChangeMe_Strong123!}"
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        /opt/mssql-tools18/bin/sqlcmd -S mssql -U sa -P "$$MSSQL_SA_PASSWORD" -C -Q "IF DB_ID(N'AresModelShop') IS NULL CREATE DATABASE [AresModelShop];"
+        echo "AresModelShop database is ready."
+
+  zalo-qr-bridge:
+    build:
+      context: ./zalo-qr-bridge
+      dockerfile: Dockerfile
+    container_name: ares-zalo-bridge
+    restart: unless-stopped
+    environment:
+      ZALO_BRIDGE_HOST: "0.0.0.0"
+      ZALO_BRIDGE_PORT: "8787"
+      BACKEND_EVENT_URL: "http://backend:8080/api/public/bots/zalo/personal-event"
+      ZALO_BRIDGE_SECRET: "${BOT_ZALO_BRIDGE_SECRET:-ares-local-zalo-bridge}"
+
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: ares-backend
+    restart: unless-stopped
     depends_on:
-      mssql:
-        condition: service_healthy
+      mssql-init:
+        condition: service_completed_successfully
     environment:
       MSSQL_URL: "${MSSQL_URL:-jdbc:sqlserver://mssql:1433;databaseName=AresModelShop;encrypt=true;trustServerCertificate=true;sendStringParametersAsUnicode=true}"
       MSSQL_USERNAME: "${MSSQL_USERNAME:-sa}"
       MSSQL_PASSWORD: "${MSSQL_PASSWORD:-ChangeMe_Strong123!}"
       JWT_SECRET: "${JWT_SECRET:-change-me-production-secret-at-least-32-bytes!!}"
       FRONTEND_URL: "${FRONTEND_URL:-http://localhost:5173}"
+      BOT_ZALO_BRIDGE_URL: "http://zalo-qr-bridge:8787"
+      BOT_ZALO_BRIDGE_SECRET: "${BOT_ZALO_BRIDGE_SECRET:-ares-local-zalo-bridge}"
+      PAYMENT_ZALOPAY_SANDBOX_ENABLED: "${PAYMENT_ZALOPAY_SANDBOX_ENABLED:-true}"
+      PAYMENT_ONEPAY_SANDBOX_ENABLED: "${PAYMENT_ONEPAY_SANDBOX_ENABLED:-true}"
     ports:
       - "8080:8080"
     volumes:
@@ -40,6 +74,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: ares-frontend
+    restart: unless-stopped
     depends_on:
       - backend
     ports:

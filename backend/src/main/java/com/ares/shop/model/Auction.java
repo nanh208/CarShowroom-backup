@@ -29,6 +29,10 @@ public class Auction {
     @JsonIgnoreProperties({"password", "phone", "email", "provider", "locked", "role", "createdAt", "avatarUrl"})
     @ManyToOne(fetch = FetchType.EAGER) public User winner;
     public String orderCode;
+    public Long productId;
+    public Long variantId;
+    @Column(length = 64) public String sku;
+    public boolean stockReserved;
     public LocalDateTime createdAt = LocalDateTime.now();
 
     public Enums.AuctionStatus getStatus() {

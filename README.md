@@ -2,7 +2,7 @@
 
 Website thương mại điện tử và điều hành bán lẻ **xe đồ chơi**: xe mô hình die-cast, xe RC, xe trưng bày, bộ kit và phụ kiện RC (pin, tay khiển, bánh xe), kèm **đấu giá hàng hiếm**, **thanh toán qua cổng Sandbox / VietQR đối soát thật**, **đăng nhập Google / Facebook**, **thông báo Email HTML qua Gmail SMTP**, và **Bot Đa Kênh (Zalo cá nhân QR · Telegram · Discord)**.
 
-> **Repository:** https://github.com/nanh208/CarShowroom-copy (nhánh chính `manh` · nhánh phát triển `feature/model-car-shop`)
+> **Repository:** https://github.com/nanh208/CarShowroom-backup (nhánh chính `manh` · nhánh phát triển `feature/model-car-shop`)
 
 ---
 
@@ -10,42 +10,61 @@ Website thương mại điện tử và điều hành bán lẻ **xe đồ chơi
 
 | Thư mục / Tệp | Công nghệ | Vai trò |
 |---|---|---|
-| `backend/` | Java 21, Spring Boot 3.3, Spring Security + JWT, Spring Data JPA, SQL Server / H2 / MySQL | REST API, cổng thanh toán & đối soát, OAuth2, Gmail SMTP, cache catalog, Bot Hub (`BotCommandRouter` + `OmnichannelDispatcher`) |
+| `backend/` | Java 21, Spring Boot 3.3, Maven Wrapper (`mvnw.cmd`), SQL Server / H2 / MySQL | REST API, cổng thanh toán & đối soát, OAuth2, Gmail SMTP, cache catalog, Bot Hub (`BotCommandRouter` + `OmnichannelDispatcher`) |
 | `frontend/` | Vue 3, Vite, Vue Router, Pinia, Axios | Giao diện cửa hàng (v1/v2 + chủ đề lễ hội) & khu quản trị `/admin` (`ADMIN` / `STAFF`) |
-| `zalo-qr-bridge/` | Node 18+, `zca-js` | Cầu nối đăng nhập Zalo cá nhân bằng mã QR (`127.0.0.1:8787`) cho Bot Hub |
+| `zalo-qr-bridge/` | Node 18+, `zca-js`, Dockerfile | Cầu nối đăng nhập Zalo cá nhân bằng mã QR (`127.0.0.1:8787`) cho Bot Hub |
 | `database/` | SQL Server (`05_schema_mssql.sql`, `06_seed_mssql.sql`) | Schema & dữ liệu seed cho Microsoft SQL Server |
 | `scripts/` | PowerShell | `Start-PaymentSandbox.ps1`, `Backup-Mssql.ps1`, `Restart-Mssql.ps1` |
-| `RUN_ALL.bat`, `RUN_BACKEND.bat`, `RUN_FRONTEND.bat` | Windows Batch | Khởi động nhanh backend (`8080`) và frontend (`5173`) |
+| `RUN_ALL.bat`, `RUN_BACKEND.bat`, `RUN_FRONTEND.bat`, `RUN_ZALO_BRIDGE.bat` | Windows Batch | Cài đặt thư viện tự động & khởi động nhanh toàn bộ hệ thống trên Windows |
+| `RUN_DOCKER.bat`, `docker-compose.yml` | Docker Compose | Chạy trọn gói SQL Server 2022 + Backend + Frontend + Zalo Bridge bằng 1 lệnh |
 | `docs/` | Markdown | Hướng dẫn chi tiết Payment Sandbox, OAuth/Gmail và Bot Đa Kênh |
 
 ---
 
-## 2. Chuẩn bị file cấu hình & Khởi chạy hệ thống
+## 2. Chạy dự án trên máy mới (2 cách nhanh)
 
-Yêu cầu: **JDK 21**, **Maven 3.9+**, **Node 18+**.
-
-### Bước 1: Tạo các tệp `.env.*` (không commit lên Git)
-Trong thư mục gốc repo, sao chép từ các file `.example`:
-- **Database SQL Server**: chép `.env.mssql.example` → `.env.mssql`, điền `MSSQL_URL`, `MSSQL_USERNAME`, `MSSQL_PASSWORD`.
-- **Google, Facebook, Gmail SMTP & Bot**: chép `.env.integrations.example` → `.env.integrations`.
-- **Cổng thanh toán Sandbox**: chép `.env.payment.sandbox.example` → `.env.payment.sandbox`.
-
-### Bước 2: Chạy các dịch vụ
-
-#### Cách A — Chạy nhanh trên Windows
-- Chạy `RUN_ALL.bat` (mở đồng thời backend `http://localhost:8080` và frontend `http://localhost:5173`), **hoặc** chạy cùng kiểm tra thanh toán bằng `powershell -File scripts/Start-PaymentSandbox.ps1`.
-- Nếu dùng **Bot Zalo bằng tài khoản Zalo cá nhân QR**, mở thêm terminal chạy cầu nối QR:
-```bash
-cd zalo-qr-bridge
-npm install
-npm start
+### Cách 1 — Chạy trực tiếp trên Windows (`RUN_ALL.bat`, không cần cài Maven)
+Yêu cầu tối thiểu: **JDK 21** và **Node.js 20+** (nếu chưa có, `RUN_ALL.bat` sẽ hỏi tự cài qua `winget`) + **SQL Server** đang chạy.
+```bat
+git clone https://github.com/nanh208/CarShowroom-backup.git
+cd CarShowroom-backup
+RUN_ALL.bat
 ```
+Khi chạy lần đầu, `RUN_ALL.bat` sẽ tự động:
+1. Kiểm tra JDK 21 & Node.js/npm (hỗ trợ cài nhanh bằng `winget`).
+2. Sao chép `.env.mssql.example` → `.env.mssql` (hỏi mật khẩu `sa`) và `.env.payment.sandbox.example` → `.env.payment.sandbox`.
+3. Tự tạo database `AresModelShop` trên SQL Server local (nếu có `sqlcmd`); Hibernate + `DataSeeder` tự tạo bảng & dữ liệu mẫu khi DB trống.
+4. Tự chạy `npm install` cho `frontend/` và `zalo-qr-bridge/`.
+5. Dùng **Maven Wrapper (`backend\mvnw.cmd`)** tự tải Maven 3.9.9 và toàn bộ thư viện Java rồi khởi chạy Backend (`8080`), Frontend (`5173`) và Zalo QR Bridge (`8787`).
 
-#### Cách B — Chạy thủ công từng phần
+*(Nếu muốn chạy kèm kiểm tra thanh toán Sandbox, có thể dùng `powershell -File scripts/Start-PaymentSandbox.ps1`.)*
+
+### Cách 2 — Chạy bằng Docker (1 lệnh, không cần cài Java / Node / Maven / SQL Server)
+Chỉ cần cài và mở **Docker Desktop**, sau đó:
+```bat
+git clone https://github.com/nanh208/CarShowroom-backup.git
+cd CarShowroom-backup
+RUN_DOCKER.bat
+```
+Hoặc chạy trực tiếp bằng terminal:
+```bash
+docker compose up -d --build
+```
+Docker sẽ tự dựng đủ 4 dịch vụ: **SQL Server 2022** (`mssql` + `mssql-init` tự tạo DB `AresModelShop`), **Backend** (`http://localhost:8080`), **Frontend** (`http://localhost:5173`) và **Zalo QR Bridge** (`zalo-qr-bridge`).
+- Dừng hệ thống: `docker compose down`
+- Xem log backend: `docker compose logs -f backend`
+
+### Cấu hình tích hợp thêm (tuỳ chọn)
+Trong thư mục gốc repo, sao chép từ các file `.example` (các file `.env.*` được `.gitignore`, không đẩy lên Git):
+- **Database SQL Server**: `.env.mssql.example` → `.env.mssql` (`MSSQL_URL`, `MSSQL_USERNAME`, `MSSQL_PASSWORD`).
+- **Google, Facebook, Gmail SMTP & Bot**: `.env.integrations.example` → `.env.integrations`.
+- **Cổng thanh toán Sandbox**: `.env.payment.sandbox.example` → `.env.payment.sandbox`.
+
+### Chạy thủ công từng phần (tuỳ chọn)
 ```bash
 # 1. Backend (http://localhost:8080)
 cd backend
-mvn spring-boot:run
+./mvnw spring-boot:run        # Windows: mvnw.cmd spring-boot:run
 
 # 2. Frontend (http://localhost:5173 — Vite proxy /api và /uploads -> 8080)
 cd frontend
@@ -62,9 +81,8 @@ npm start
 > ```bash
 > cd backend
 > DB_URL="jdbc:mysql://localhost:3306/modelshop?createDatabaseIfNotExist=true" DB_USER=root DB_PASS=secret \
->   mvn spring-boot:run -Dspring-boot.run.profiles=mysql
+>   ./mvnw spring-boot:run -Dspring-boot.run.profiles=mysql
 > ```
-> **Chạy qua Docker:** dùng `docker-compose.yml` ở thư mục gốc.
 
 ---
 

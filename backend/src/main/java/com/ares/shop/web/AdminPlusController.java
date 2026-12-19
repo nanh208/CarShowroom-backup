@@ -22,6 +22,7 @@ public class AdminPlusController {
     private final StaffDebtRepository staffDebts;
     @org.springframework.beans.factory.annotation.Autowired private com.ares.shop.repo.StaffCommissionTxRepo commissionTxRepo;
     @org.springframework.beans.factory.annotation.Autowired private OrderAssignmentService assignmentService;
+    @org.springframework.beans.factory.annotation.Autowired private VariantRepo variants;
     @org.springframework.beans.factory.annotation.Autowired(required = false) private PublicCatalogCacheService catalogCache;
     private final PasswordEncoder enc;
     private final ObjectMapper json = new ObjectMapper();
@@ -146,8 +147,32 @@ public class AdminPlusController {
         if (!flow.getOrDefault(po.status, Set.of()).contains(s)) throw ApiException.bad("Không thể chuyển " + po.status + " → " + s);
         if (s.equals("RECEIVED")) {
             List<Map<String, Object>> lines = json.readValue(po.itemsJson, json.getTypeFactory().constructCollectionType(List.class, Map.class));
-            for (var l : lines) products.findById(((Number) l.get("productId")).longValue()).ifPresent(p -> {
-                int q = ((Number) l.get("qty")).intValue(); p.stock += q; products.save(p); sink.log(p, null, q, "Nhập hàng PO#" + po.id, Current.user().email); });
+            for (var l : lines) products.findByIdForUpdate(((Number) l.get("productId")).longValue()).ifPresent(p -> {
+                int q = ((Number) l.get("qty")).intValue();
+                if (q <= 0) return;
+                ProductVariant targetVar = null;
+                if (p.hasVariants) {
+                    Long vid = l.get("variantId") instanceof Number n ? n.longValue() : null;
+                    if (vid != null) {
+                        targetVar = variants.findByIdForUpdate(vid).filter(v -> v.product.id.equals(p.id) && v.active).orElse(null);
+                    }
+                    if (targetVar == null) {
+                        targetVar = variants.findByProductIdOrderByIdAsc(p.id).stream().filter(v -> v.active).findFirst().orElse(null);
+                    }
+                    if (targetVar != null) {
+                        targetVar.stock += q;
+                        variants.saveAndFlush(targetVar);
+                        orderService.syncStockFromVariants(p);
+                    } else {
+                        p.stock += q;
+                    }
+                } else {
+                    p.stock += q;
+                }
+                products.saveAndFlush(p);
+                sink.log(p, targetVar, q, "Nhập hàng PO#" + po.id, Current.user().email);
+            });
+            if (catalogCache != null) catalogCache.evictPrefix("products:");
             po.receivedAt = LocalDateTime.now();
         }
         po.status = s; return pos.save(po);

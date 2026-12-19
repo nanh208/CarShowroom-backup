@@ -83,6 +83,7 @@ const auctionSpecifications = computed(() => {
   if (!a.value) return []
   const specs = Object.entries(a.value.specs || {})
   const rows = []
+  if (a.value.productId && !specs.some(([k]) => /^(mã|sku)/i.test(k))) rows.push(['Mã kho / SKU', `#${a.value.productId}${a.value.sku ? ' · ' + a.value.sku : ''}`])
   if (a.value.brandName && !specs.some(([k]) => /^(hãng|thương hiệu)$/i.test(k))) rows.push(['Thương hiệu', a.value.brandName])
   if (a.value.year && !specs.some(([k]) => /^(năm|năm sản xuất|năm phát hành)$/i.test(k))) rows.push(['Năm phát hành', a.value.year])
   if (a.value.mileage && !specs.some(([k]) => /^(phiên bản|số lượng giới hạn)$/i.test(k))) rows.push(['Phiên bản', a.value.mileage])

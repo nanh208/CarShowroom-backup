@@ -88,8 +88,8 @@ public class OpsController {
                 if (!col.apply("scale").isBlank()) p.scale = col.apply("scale");
                 p.price = Long.parseLong(col.apply("price").replaceAll("[^0-9]", ""));
                 String op = col.apply("oldprice").replaceAll("[^0-9]", ""); p.oldPrice = op.isBlank() ? null : Long.parseLong(op);
-                String st = col.apply("stock").replaceAll("[^0-9]", "");
-                if (!st.isBlank()) { int t = Integer.parseInt(st); int d = t - p.stock; p.stock = t; if (!isNew && d != 0) orderService.log(p, null, d, "Nhập CSV", by); }
+                String st = col.apply("stock").replaceAll("[^0-9-]", "");
+                if (!st.isBlank() && !p.hasVariants) { int t = Integer.parseInt(st); if (t < 0) throw new IllegalArgumentException("tồn kho không thể âm"); int d = t - p.stock; p.stock = t; if (!isNew && d != 0) orderService.log(p, null, d, "Nhập CSV", by); }
                 if (!col.apply("image").isBlank()) { p.images.clear(); p.images.add(col.apply("image")); }
                 if (!col.apply("description").isBlank()) p.description = col.apply("description");
                 if (p.name == null || p.price <= 0) throw new IllegalArgumentException("thiếu tên/giá");

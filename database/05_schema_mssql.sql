@@ -49,9 +49,13 @@ CREATE TABLE dbo.[auction] (
   [mileage] NVARCHAR(255) NULL,
   [min_increment] BIGINT NOT NULL,
   [order_code] NVARCHAR(255) NULL,
+  [product_id] BIGINT NULL,
+  [sku] NVARCHAR(64) NULL,
   [start_price] BIGINT NOT NULL,
   [start_time] DATETIME2(6) NULL,
+  [stock_reserved] BIT NOT NULL CONSTRAINT [DF_auction_stock_reserved] DEFAULT (0),
   [title] NVARCHAR(255) NULL,
+  [variant_id] BIGINT NULL,
   [model_year] INT NULL,
   [winner_id] BIGINT NULL
 );

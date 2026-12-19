@@ -15,10 +15,88 @@ public class AuctionService {
     private final AuctionRepo auctions; private final BidRepo bids; private final OrderService orders;
     private final AuctionProxyBidRepo proxies;
     private final NotifyService notify;
+    @org.springframework.beans.factory.annotation.Autowired private ProductRepo products;
+    @org.springframework.beans.factory.annotation.Autowired private VariantRepo variants;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private PublicCatalogCacheService catalogCache;
     @org.springframework.beans.factory.annotation.Autowired(required = false) private org.springframework.context.ApplicationEventPublisher events;
     public AuctionService(AuctionRepo auctions, BidRepo bids, OrderService orders, NotifyService notify, AuctionProxyBidRepo proxies) {
         this.notify = notify;
         this.auctions = auctions; this.bids = bids; this.orders = orders; this.proxies = proxies;
+    }
+
+    /** Kiểm tra sản phẩm còn tồn kho và giữ 1 đơn vị cho phiên đấu giá. */
+    @Transactional
+    public void reserveStock(Auction a, String byUser) {
+        if (a.productId == null) {
+            throw ApiException.bad("Vui lòng chọn sản phẩm đang có trong kho để tạo phiên đấu giá");
+        }
+        Product p = products.findByIdForUpdate(a.productId)
+                .orElseThrow(() -> ApiException.bad("Sản phẩm #" + a.productId + " không tồn tại trong kho"));
+        if (!p.active) {
+            throw ApiException.bad("Sản phẩm \"" + p.name + "\" đang tạm ẩn hoặc ngừng kinh doanh, không thể đưa lên đấu giá");
+        }
+        ProductVariant v = null;
+        if (p.hasVariants) {
+            if (a.variantId == null) {
+                throw ApiException.bad("Sản phẩm \"" + p.name + "\" có nhiều biến thể — vui lòng chọn biến thể còn hàng để đấu giá");
+            }
+            v = variants.findByIdForUpdate(a.variantId)
+                    .filter(x -> x.product.id.equals(p.id))
+                    .orElseThrow(() -> ApiException.bad("Biến thể không hợp lệ cho sản phẩm \"" + p.name + "\""));
+            if (!v.active) {
+                throw ApiException.bad("Biến thể \"" + v.name + "\" đang tạm ẩn, không thể đưa lên đấu giá");
+            }
+            if (v.stock < 1) {
+                throw ApiException.bad("Biến thể \"" + v.name + "\" của \"" + p.name + "\" đã hết hàng trong kho");
+            }
+            v.stock -= 1;
+            variants.saveAndFlush(v);
+            orders.syncStockFromVariants(p);
+        } else {
+            if (p.stock < 1) {
+                throw ApiException.bad("Sản phẩm \"" + p.name + "\" đã hết hàng trong kho (tồn 0), không thể đưa lên đấu giá");
+            }
+            a.variantId = null;
+            p.stock -= 1;
+        }
+        products.saveAndFlush(p);
+        a.sku = p.sku;
+        a.stockReserved = true;
+        orders.log(p, v, -1, "Giữ kho đấu giá #" + (a.id == null ? "mới" : a.id), byUser == null ? "admin" : byUser);
+        if (catalogCache != null) catalogCache.evictPrefix("products:");
+    }
+
+    /** Hoàn trả 1 đơn vị đã giữ kho khi huỷ phiên hoặc phiên kết thúc không có người đặt giá. */
+    @Transactional
+    public void releaseStock(Auction a, String reason, String byUser) {
+        if (!a.stockReserved || a.productId == null) {
+            a.stockReserved = false;
+            return;
+        }
+        final ProductVariant[] releasedVar = new ProductVariant[1];
+        products.findByIdForUpdate(a.productId).ifPresent(p -> {
+            ProductVariant v = a.variantId == null ? null : variants.findByIdForUpdate(a.variantId).orElse(null);
+            if (v != null) {
+                v.stock += 1;
+                variants.saveAndFlush(v);
+                orders.syncStockFromVariants(p);
+                releasedVar[0] = v;
+            } else if (p.hasVariants) {
+                var firstActive = variants.findByProductIdOrderByIdAsc(p.id).stream().filter(x -> x.active).findFirst().orElse(null);
+                if (firstActive != null) {
+                    firstActive.stock += 1;
+                    variants.saveAndFlush(firstActive);
+                    releasedVar[0] = firstActive;
+                }
+                orders.syncStockFromVariants(p);
+            } else {
+                p.stock += 1;
+            }
+            products.saveAndFlush(p);
+            orders.log(p, releasedVar[0], 1, reason, byUser == null ? "system" : byUser);
+        });
+        a.stockReserved = false;
+        if (catalogCache != null) catalogCache.evictPrefix("products:");
     }
 
     public static String mask(String name) {
@@ -129,13 +207,18 @@ public class AuctionService {
     @Transactional
     public Auction finalizeOne(Auction a) {
         if (a.finalized) return a;
-        bids.findFirstByAuctionIdOrderByAmountDesc(a.id).ifPresent(top -> {
+        var topOpt = bids.findFirstByAuctionIdOrderByAmountDesc(a.id);
+        if (topOpt.isPresent()) {
+            Bid top = topOpt.get();
             a.winner = top.user;
-            a.orderCode = orders.auctionOrder(top.user, a.title, top.amount,
+            a.orderCode = orders.auctionOrder(top.user, a, a.title, top.amount,
                     "Thắng đấu giá phiên #" + a.id + ". Vui lòng đặt cọc 10% trong 48 giờ.").code;
+            a.stockReserved = false; // Đã chuyển sang đơn hàng người thắng
             notify.send(top.user, "AUCTION", "Chúc mừng! Bạn đã thắng đấu giá", a.title + " — vui lòng đặt cọc 10% trong 48 giờ.", "/orders/" + a.orderCode);
             if (events != null) events.publishEvent(new OrderEvents.AuctionWon(a, top.user, a.orderCode, top.amount));
-        });
+        } else {
+            releaseStock(a, "Hoàn kho phiên đấu giá #" + a.id + " (không có người đặt)", "system");
+        }
         a.finalized = true;
         return auctions.save(a);
     }

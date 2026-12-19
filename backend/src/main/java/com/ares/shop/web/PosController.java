@@ -216,8 +216,23 @@ public class PosController {
             int qty = it.get("quantity") != null ? Integer.parseInt(it.get("quantity").toString()) : 1;
             if (qty <= 0) qty = 1;
 
-            Product p = products.findById(pid).orElseThrow(() -> ApiException.bad("Không tìm thấy sản phẩm ID " + pid));
-            ProductVariant pv = vid != null ? variants.findById(vid).orElse(null) : null;
+            Product p = products.findByIdForUpdate(pid).orElseThrow(() -> ApiException.bad("Không tìm thấy sản phẩm ID " + pid));
+            if (!p.active) {
+                throw ApiException.bad("Sản phẩm [" + p.name + "] đang tạm ẩn hoặc ngừng kinh doanh");
+            }
+            ProductVariant pv = null;
+            if (p.hasVariants) {
+                if (vid == null) {
+                    throw ApiException.bad("Sản phẩm [" + p.name + "] có nhiều biến thể — vui lòng chọn phiên bản trước khi bán");
+                }
+                pv = variants.findByIdForUpdate(vid)
+                        .filter(x -> x.product.id.equals(p.id) && x.active)
+                        .orElseThrow(() -> ApiException.bad("Biến thể không hợp lệ cho sản phẩm [" + p.name + "]"));
+            } else if (vid != null) {
+                pv = variants.findByIdForUpdate(vid)
+                        .filter(x -> x.product.id.equals(p.id) && x.active)
+                        .orElse(null);
+            }
 
             long unitPrice = p.price;
             if (pv != null && pv.price > 0) {
@@ -227,22 +242,22 @@ public class PosController {
                 unitPrice = Long.parseLong(it.get("unitPrice").toString());
             }
 
-            // Trừ tồn kho sản phẩm
-            if (p.stock < qty) {
-                throw ApiException.bad("Sản phẩm [" + p.name + "] chỉ còn tồn kho " + p.stock + " chiếc");
-            }
-            p.stock -= qty;
-            p.sold += qty;
-            products.save(p);
-
-            // Trừ biến thể nếu có
+            // Trừ tồn kho đồng bộ giữa sản phẩm và biến thể
             if (pv != null) {
                 if (pv.stock < qty) {
                     throw ApiException.bad("Phiên bản [" + pv.name + "] của " + p.name + " chỉ còn " + pv.stock + " chiếc");
                 }
                 pv.stock -= qty;
-                variants.save(pv);
+                variants.saveAndFlush(pv);
+                orderService.syncStockFromVariants(p);
+            } else {
+                if (p.stock < qty) {
+                    throw ApiException.bad("Sản phẩm [" + p.name + "] chỉ còn tồn kho " + p.stock + " chiếc");
+                }
+                p.stock -= qty;
             }
+            p.sold += qty;
+            products.saveAndFlush(p);
 
             // Ghi nhận biến động kho
             StockMovement sm = new StockMovement();
@@ -250,7 +265,7 @@ public class PosController {
             sm.variantId = pv != null ? pv.id : null;
             sm.productName = p.name + (pv != null ? " (" + pv.name + ")" : "");
             sm.delta = -qty;
-            sm.after = p.stock;
+            sm.after = pv != null ? pv.stock : p.stock;
             sm.reason = "POS: Bán tại quầy (" + o.code + ")";
             sm.byUser = staffName;
             sm.createdAt = LocalDateTime.now();

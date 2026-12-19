@@ -80,32 +80,73 @@ public class AuctionController {
     public List<Auction> adminList() { return auctions.findAll(org.springframework.data.domain.Sort.by("id").descending()); }
 
     @PostMapping("/api/admin/auctions")
+    @Transactional
     public Auction create(@RequestBody Auction a) {
-        a.id = null; a.bidCount = 0; a.currentPrice = a.startPrice; a.finalized = false; a.winner = null; a.orderCode = null;
-        return auctions.save(validate(a));
+        a.id = null; a.bidCount = 0; a.currentPrice = a.startPrice; a.finalized = false; a.cancelled = false; a.winner = null; a.orderCode = null; a.stockReserved = false;
+        validate(a);
+        if (a.productId == null) {
+            throw ApiException.bad("Vui lòng chọn sản phẩm đang có trong kho để đưa lên đấu giá");
+        }
+        Auction saved = auctions.save(a);
+        service.reserveStock(saved, Current.user().email);
+        saved = auctions.save(saved);
+        if (cache != null) cache.evictPrefix("auctions:");
+        return saved;
     }
 
     @PutMapping("/api/admin/auctions/{id}")
+    @Transactional
     public Auction update(@PathVariable Long id, @RequestBody Auction in) {
         Auction a = auctions.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy"));
+        boolean productChanged = !Objects.equals(a.productId, in.productId) || !Objects.equals(a.variantId, in.variantId);
+        if (productChanged) {
+            if (a.bidCount > 0) throw ApiException.bad("Không thể đổi sản phẩm kho khi phiên đấu giá đã có lượt đặt giá");
+            if (in.productId == null) throw ApiException.bad("Vui lòng chọn sản phẩm đang có trong kho để đưa lên đấu giá");
+            if (!a.cancelled && !a.finalized) {
+                service.releaseStock(a, "Hoàn kho đổi sản phẩm đấu giá #" + a.id, Current.user().email);
+                a.productId = in.productId;
+                a.variantId = in.variantId;
+                service.reserveStock(a, Current.user().email);
+            } else {
+                a.productId = in.productId;
+                a.variantId = in.variantId;
+            }
+        }
         a.title = in.title; a.brandName = in.brandName; a.year = in.year; a.mileage = in.mileage; a.description = in.description;
         a.images = in.images; a.specs = in.specs; a.minIncrement = in.minIncrement; a.endTime = in.endTime; a.startTime = in.startTime;
         if (a.bidCount == 0) { a.startPrice = in.startPrice; a.currentPrice = in.startPrice; }
-        if (a.finalized && a.endTime != null && a.endTime.isAfter(LocalDateTime.now()) && a.winner == null) a.finalized = false;
-        return auctions.save(validate(a));
+        if (a.finalized && a.endTime != null && a.endTime.isAfter(LocalDateTime.now()) && a.winner == null) {
+            a.finalized = false;
+            if (!a.cancelled && !a.stockReserved && a.productId != null) {
+                service.reserveStock(a, Current.user().email);
+            }
+        }
+        Auction saved = auctions.save(validate(a));
+        if (cache != null) cache.evictPrefix("auctions:");
+        return saved;
     }
 
     @PostMapping("/api/admin/auctions/{id}/cancel")
+    @Transactional
     public Auction cancel(@PathVariable Long id) {
         Auction a = auctions.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy"));
-        a.cancelled = true; return auctions.save(a);
+        if (!a.cancelled && !a.finalized) {
+            service.releaseStock(a, "Hoàn kho huỷ phiên đấu giá #" + a.id, Current.user().email);
+        }
+        a.cancelled = true;
+        Auction saved = auctions.save(a);
+        if (cache != null) cache.evictPrefix("auctions:");
+        return saved;
     }
 
     @PostMapping("/api/admin/auctions/{id}/close")
+    @Transactional
     public Auction closeNow(@PathVariable Long id) {
         Auction a = auctions.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy"));
         a.endTime = LocalDateTime.now().minusSeconds(1); auctions.save(a);
-        return service.finalizeOne(a);
+        Auction saved = service.finalizeOne(a);
+        if (cache != null) cache.evictPrefix("auctions:");
+        return saved;
     }
 
     @GetMapping("/api/admin/auctions/{id}/bids")

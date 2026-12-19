@@ -287,7 +287,7 @@ public class OrderService {
 
                 unit = v.price; oi.variantId = v.id; oi.variantName = v.name; if (v.image != null) oi.image = v.image;
                 v.stock -= it.quantity(); variants.saveAndFlush(v);
-                p.stock = Math.max(0, p.stock - it.quantity());
+                syncStockFromVariants(p);
             } else {
                 if (p.stock <= 0) {
                     throw ApiException.bad("Sản phẩm \"" + p.name + "\" đã HẾT HÀNG! Vui lòng xoá sản phẩm này khỏi giỏ hàng để tiếp tục thanh toán.");
@@ -650,17 +650,41 @@ public class OrderService {
 
 
 
+    public int syncStockFromVariants(Product p) {
+        if (!p.hasVariants) return p.stock;
+        int sum = variants.findByProductIdOrderByIdAsc(p.id).stream()
+                .filter(v -> v.active)
+                .mapToInt(v -> Math.max(0, v.stock))
+                .sum();
+        p.stock = sum;
+        return sum;
+    }
+
     public void restock(CustomerOrder o, String reason) {
 
-        for (OrderItem it : o.items) if (it.productId != null) products.findById(it.productId).ifPresent(p -> {
+        for (OrderItem it : o.items) if (it.productId != null) products.findByIdForUpdate(it.productId).ifPresent(p -> {
 
-            p.stock += it.quantity; p.sold = Math.max(0, p.sold - it.quantity);
+            p.sold = Math.max(0, p.sold - it.quantity);
 
-            ProductVariant v = it.variantId == null ? null : variants.findById(it.variantId).orElse(null);
+            ProductVariant v = it.variantId == null ? null : variants.findByIdForUpdate(it.variantId).orElse(null);
 
-            if (v != null) { v.stock += it.quantity; variants.save(v); }
+            if (v != null) {
+                v.stock += it.quantity;
+                variants.saveAndFlush(v);
+                syncStockFromVariants(p);
+            } else if (p.hasVariants) {
+                var firstActive = variants.findByProductIdOrderByIdAsc(p.id).stream().filter(x -> x.active).findFirst().orElse(null);
+                if (firstActive != null) {
+                    firstActive.stock += it.quantity;
+                    variants.saveAndFlush(firstActive);
+                    v = firstActive;
+                }
+                syncStockFromVariants(p);
+            } else {
+                p.stock += it.quantity;
+            }
 
-            products.save(p); log(p, v, it.quantity, reason, "system");
+            products.saveAndFlush(p); log(p, v, it.quantity, reason, "system");
 
         });
         if (catalogCache != null) catalogCache.evictPrefix("products:");
@@ -757,8 +781,12 @@ public class OrderService {
     /** Đơn cho người thắng phiên đấu giá hàng hiếm. */
 
     @Transactional
-
     public CustomerOrder auctionOrder(User winner, String name, long amount, String note) {
+        return auctionOrder(winner, null, name, amount, note);
+    }
+
+    @Transactional
+    public CustomerOrder auctionOrder(User winner, Auction a, String name, long amount, String note) {
 
         CustomerOrder o = new CustomerOrder();
 
@@ -767,6 +795,20 @@ public class OrderService {
         o.shippingAddress = "Cập nhật địa chỉ khi thanh toán"; o.note = note;
 
         OrderItem oi = new OrderItem(); oi.order = o; oi.productName = name + " (đấu giá)"; oi.unitPrice = amount; oi.quantity = 1;
+        if (a != null && a.productId != null) {
+            oi.productId = a.productId;
+            oi.variantId = a.variantId;
+            oi.sku = a.sku;
+            if (a.images != null && !a.images.isEmpty()) oi.image = a.images.get(0);
+            products.findByIdForUpdate(a.productId).ifPresent(p -> {
+                p.sold += 1;
+                if (oi.sku == null || oi.sku.isBlank()) oi.sku = p.sku;
+                products.save(p);
+            });
+            if (a.variantId != null) {
+                variants.findById(a.variantId).ifPresent(v -> oi.variantName = v.name);
+            }
+        }
 
         o.items.add(oi);
 

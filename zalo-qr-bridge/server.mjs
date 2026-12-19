@@ -7,6 +7,7 @@ import { Zalo, LoginQRCallbackEventType, ThreadType } from 'zca-js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.ZALO_BRIDGE_PORT || 8787);
+const HOST = process.env.ZALO_BRIDGE_HOST || '127.0.0.1';
 const BACKEND_EVENT_URL = process.env.BACKEND_EVENT_URL || 'http://127.0.0.1:8080/api/public/bots/zalo/personal-event';
 const BRIDGE_SECRET = process.env.ZALO_BRIDGE_SECRET || 'ares-local-zalo-bridge';
 const SESSION_FILE = path.join(__dirname, '.zalo-session.json');
@@ -402,7 +403,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[zalo-qr-bridge] Listening on http://127.0.0.1:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`[zalo-qr-bridge] Listening on http://${HOST}:${PORT}`);
   resumeSavedSession();
 });

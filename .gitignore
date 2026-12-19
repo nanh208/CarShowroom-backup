@@ -37,8 +37,9 @@ dist/
 data/
 database/backups/
 *.bak
-backend/uploads/
-uploads/
+# backend/uploads/ (tracked for complete backup)
+/uploads/
+!backend/uploads/
 playwright-report/
 test-results/
 frontend/playwright-report/
@@ -52,7 +53,7 @@ ly/
 .env.integrations
 .env.mssql
 ~$*
-carshowroom-learning-map/
+# carshowroom-learning-map/ (tracked for complete backup)
 zalo-qr-bridge/node_modules/
 zalo-qr-bridge/.zalo-session.json
 zalo-qr-bridge/.zalo-threads.json

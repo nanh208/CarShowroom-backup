@@ -12,7 +12,6 @@ where node >nul 2>nul
 if errorlevel 1 (
   echo [LOI] Khong tim thay Node.js ^(yeu cau Node 20+^).
   echo Cai dat nhanh: winget install --id OpenJS.NodeJS.LTS -e
-  echo Hoac tai tai: https://nodejs.org/
   pause
   exit /b 1
 )

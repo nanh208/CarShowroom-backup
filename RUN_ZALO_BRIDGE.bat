@@ -22,7 +22,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-if not exist "node_modules" (
+if not exist "node_modules\zca-js" (
   echo [INFO] Chua co thu vien zalo-qr-bridge. Dang chay npm install...
   call npm install
   if errorlevel 1 (

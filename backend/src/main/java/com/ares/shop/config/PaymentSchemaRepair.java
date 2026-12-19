@@ -32,6 +32,13 @@ public class PaymentSchemaRepair {
             ensureMssqlFilteredUniqueIndex("users", "facebook_id", "ux_users_facebook_id_notnull");
             ensureMssqlFilteredUniqueIndex("users", "garage_slug", "ux_users_garage_slug_notnull");
             ensureMssqlFilteredUniqueIndex("product", "sku", "ux_product_sku_notnull");
+            try {
+                jdbc.execute("IF OBJECT_ID(N'dbo.[auction]', N'U') IS NOT NULL " +
+                        "AND COL_LENGTH(N'dbo.[auction]', N'stock_reserved') IS NOT NULL " +
+                        "UPDATE dbo.[auction] SET [stock_reserved] = 0 WHERE [stock_reserved] IS NULL");
+            } catch (Exception e) {
+                log.debug("MSSQL auction.stock_reserved backfill skipped: {}", e.getMessage());
+            }
             return;
         }
         if (dbProduct.contains("h2")) {

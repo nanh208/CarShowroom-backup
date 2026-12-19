@@ -32,8 +32,17 @@ public class Auction {
     public Long productId;
     public Long variantId;
     @Column(length = 64) public String sku;
-    public boolean stockReserved;
+    public Boolean stockReserved = false;
     public LocalDateTime createdAt = LocalDateTime.now();
+
+    @PostLoad
+    void ensureDefaults() {
+        if (stockReserved == null) stockReserved = false;
+    }
+
+    public boolean isStockReserved() {
+        return Boolean.TRUE.equals(stockReserved);
+    }
 
     public Enums.AuctionStatus getStatus() {
         LocalDateTime now = LocalDateTime.now();

@@ -69,7 +69,7 @@ public class AuctionService {
     /** Hoàn trả 1 đơn vị đã giữ kho khi huỷ phiên hoặc phiên kết thúc không có người đặt giá. */
     @Transactional
     public void releaseStock(Auction a, String reason, String byUser) {
-        if (!a.stockReserved || a.productId == null) {
+        if (!a.isStockReserved() || a.productId == null) {
             a.stockReserved = false;
             return;
         }

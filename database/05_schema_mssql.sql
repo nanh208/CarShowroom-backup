@@ -53,7 +53,7 @@ CREATE TABLE dbo.[auction] (
   [sku] NVARCHAR(64) NULL,
   [start_price] BIGINT NOT NULL,
   [start_time] DATETIME2(6) NULL,
-  [stock_reserved] BIT NOT NULL CONSTRAINT [DF_auction_stock_reserved] DEFAULT (0),
+  [stock_reserved] BIT NULL CONSTRAINT [DF_auction_stock_reserved] DEFAULT (0),
   [title] NVARCHAR(255) NULL,
   [variant_id] BIGINT NULL,
   [model_year] INT NULL,
@@ -115,6 +115,19 @@ CREATE TABLE dbo.[bid] (
   [user_id] BIGINT NOT NULL
 );
 
+CREATE TABLE dbo.[bot_channel_links] (
+  [id] BIGINT IDENTITY(1,1) NOT NULL,
+  [chat_id] NVARCHAR(128) NOT NULL,
+  [external_name] NVARCHAR(160) NULL,
+  [external_user_id] NVARCHAR(128) NOT NULL,
+  [linked_at] DATETIME2(6) NULL,
+  [notify_alerts] BIT NULL,
+  [notify_auctions] BIT NULL,
+  [notify_orders] BIT NULL,
+  [platform] NVARCHAR(24) NOT NULL,
+  [user_id] BIGINT NULL
+);
+
 CREATE TABLE dbo.[bot_log] (
   [id] BIGINT IDENTITY(1,1) NOT NULL,
   [answer] NVARCHAR(4000) NULL,
@@ -127,6 +140,37 @@ CREATE TABLE dbo.[bot_log] (
   [question] NVARCHAR(1000) NULL,
   [session] NVARCHAR(255) NULL,
   [user_id] BIGINT NULL
+);
+
+CREATE TABLE dbo.[bot_message_logs] (
+  [id] BIGINT IDENTITY(1,1) NOT NULL,
+  [action_taken] NVARCHAR(120) NULL,
+  [actor_role] NVARCHAR(24) NULL,
+  [chat_id] NVARCHAR(128) NULL,
+  [created_at] DATETIME2(6) NULL,
+  [direction] NVARCHAR(16) NOT NULL,
+  [external_user_id] NVARCHAR(128) NULL,
+  [message_text] NVARCHAR(4000) NULL,
+  [platform] NVARCHAR(24) NOT NULL,
+  [sender_name] NVARCHAR(160) NULL
+);
+
+CREATE TABLE dbo.[bot_outbox_jobs] (
+  [id] BIGINT IDENTITY(1,1) NOT NULL,
+  [actor_role] NVARCHAR(24) NULL,
+  [attempts] INT NOT NULL,
+  [buttons_json] NVARCHAR(2000) NULL,
+  [chat_id] NVARCHAR(128) NOT NULL,
+  [created_at] DATETIME2(6) NULL,
+  [image_url] NVARCHAR(500) NULL,
+  [kind] NVARCHAR(64) NULL,
+  [last_error] NVARCHAR(500) NULL,
+  [max_attempts] INT NOT NULL,
+  [next_retry_at] DATETIME2(6) NULL,
+  [platform] NVARCHAR(24) NOT NULL,
+  [sent_at] DATETIME2(6) NULL,
+  [status] NVARCHAR(16) NOT NULL,
+  [text] NVARCHAR(4000) NULL
 );
 
 CREATE TABLE dbo.[brand] (
@@ -1002,7 +1046,11 @@ ALTER TABLE dbo.[auction_specs] ADD CONSTRAINT [PK__auction___69C56A58374A6523] 
 ALTER TABLE dbo.[audit_log] ADD CONSTRAINT [PK__audit_lo__3213E83FC389A4F3] PRIMARY KEY CLUSTERED ([id]);
 ALTER TABLE dbo.[banner] ADD CONSTRAINT [PK__banner__3213E83FB0DC8262] PRIMARY KEY CLUSTERED ([id]);
 ALTER TABLE dbo.[bid] ADD CONSTRAINT [PK__bid__3213E83F7399F616] PRIMARY KEY CLUSTERED ([id]);
+ALTER TABLE dbo.[bot_channel_links] ADD CONSTRAINT [PK__bot_channel_links] PRIMARY KEY CLUSTERED ([id]);
+ALTER TABLE dbo.[bot_channel_links] ADD CONSTRAINT [uk_bot_link_platform_user] UNIQUE ([platform], [external_user_id]);
 ALTER TABLE dbo.[bot_log] ADD CONSTRAINT [PK__bot_log__3213E83F356A0771] PRIMARY KEY CLUSTERED ([id]);
+ALTER TABLE dbo.[bot_message_logs] ADD CONSTRAINT [PK__bot_message_logs] PRIMARY KEY CLUSTERED ([id]);
+ALTER TABLE dbo.[bot_outbox_jobs] ADD CONSTRAINT [PK__bot_outbox_jobs] PRIMARY KEY CLUSTERED ([id]);
 ALTER TABLE dbo.[brand] ADD CONSTRAINT [PK__brand__3213E83F8C2E50B2] PRIMARY KEY CLUSTERED ([id]);
 ALTER TABLE dbo.[bundle] ADD CONSTRAINT [PK__bundle__3213E83F81EEAB24] PRIMARY KEY CLUSTERED ([id]);
 ALTER TABLE dbo.[category] ADD CONSTRAINT [PK__category__3213E83F0114FB91] PRIMARY KEY CLUSTERED ([id]);
@@ -1106,6 +1154,7 @@ ALTER TABLE dbo.[auction_proxy_bid] ADD CONSTRAINT [FKlw4nd2nm9a5bvyxsbkpc3noto]
 ALTER TABLE dbo.[auction_specs] ADD CONSTRAINT [FK8slabrgoc8h39gppo8y7h6xyk] FOREIGN KEY ([auction_id]) REFERENCES dbo.[auction] ([id]);
 ALTER TABLE dbo.[bid] ADD CONSTRAINT [FK8bionoaffltkwey0xqcwa5g2d] FOREIGN KEY ([user_id]) REFERENCES dbo.[users] ([id]);
 ALTER TABLE dbo.[bid] ADD CONSTRAINT [FKoajtnu0rmwoxkq41s9tcorstm] FOREIGN KEY ([auction_id]) REFERENCES dbo.[auction] ([id]);
+ALTER TABLE dbo.[bot_channel_links] ADD CONSTRAINT [FK13mmo8q11tu9s8i1awwufkic4] FOREIGN KEY ([user_id]) REFERENCES dbo.[users] ([id]);
 ALTER TABLE dbo.[bundle_product_ids] ADD CONSTRAINT [FKcx3nu8ytptfegc2jk99dm6qb3] FOREIGN KEY ([bundle_id]) REFERENCES dbo.[bundle] ([id]);
 ALTER TABLE dbo.[customer_order_timeline] ADD CONSTRAINT [FKngkxgbjsb4pabjp0vle9ml47y] FOREIGN KEY ([customer_order_id]) REFERENCES dbo.[orders] ([id]);
 ALTER TABLE dbo.[garage_item] ADD CONSTRAINT [FK3j0se6ng1k3w6dlneu67n2l75] FOREIGN KEY ([user_id]) REFERENCES dbo.[users] ([id]);

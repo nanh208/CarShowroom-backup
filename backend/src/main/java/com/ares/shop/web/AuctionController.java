@@ -117,7 +117,7 @@ public class AuctionController {
         if (a.bidCount == 0) { a.startPrice = in.startPrice; a.currentPrice = in.startPrice; }
         if (a.finalized && a.endTime != null && a.endTime.isAfter(LocalDateTime.now()) && a.winner == null) {
             a.finalized = false;
-            if (!a.cancelled && !a.stockReserved && a.productId != null) {
+            if (!a.cancelled && !a.isStockReserved() && a.productId != null) {
                 service.reserveStock(a, Current.user().email);
             }
         }
